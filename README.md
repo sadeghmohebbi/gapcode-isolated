@@ -38,6 +38,12 @@ Put `bin/` on your `PATH` (or symlink the script somewhere on `PATH`) to call
 ln -sf "$PWD/bin/gapcode-docker" ~/.local/bin/gapcode-docker
 ```
 
+The helper takes no repository path: it mounts the git repo root you are
+standing in (or `$PWD` outside a repo) at `/workspace`, so `cd` into the
+repository you want and run `gapcode-docker`. Because the CLI runs from the
+image instead of your host install, the same command works against any local
+repository with a GapCode version that can differ from the one on your host.
+
 ## Commands
 
 | Command | Description |
@@ -68,22 +74,9 @@ make doctor
 make reset                 # wipe the isolated auth/history volume
 make lint                  # bash -n on the scripts
 make install               # symlink helper into ~/.local/bin
-make info                  # image/volume/docker/gh status
+make info                  # image/volume/docker status
 make clean                 # remove image + volume
 ```
-
-## Publishing this repo
-
-`make publish` bootstraps git (if needed), commits, creates
-`sadeghmohebbi/gapcode-isolated` on GitHub, and pushes `main`. It needs `gh`
-authenticated (`gh auth login`) and network access:
-
-```bash
-make publish
-```
-
-Override the destination with `GH_OWNER`, `GH_REPO`, or `VISIBILITY`
-(`public`/`private`).
 
 ## Using a different token / OAuth identity
 

@@ -4,17 +4,13 @@ IMAGE      ?= gapcode-isolated:latest
 VOLUME     ?= gapcode-isolated-home
 HELPER     := bin/gapcode-docker
 
-GH_OWNER   ?= sadeghmohebbi
-GH_REPO    ?= gapcode-isolated
-VISIBILITY ?= public
-
 # Free-form args, e.g. `make run ARGS="--model deepseek-v4.1-flash"`.
 ARGS       ?=
 
 .DEFAULT_GOAL := help
 
 .PHONY: help build rebuild run login logout exec shell doctor reset \
-        lint install uninstall info commit publish clean
+        lint install uninstall info clean
 
 help: ## Show this help
 	@echo "GapCode isolated Docker"
@@ -65,7 +61,7 @@ uninstall: ## Remove the ~/.local/bin symlink
 	rm -f "$(HOME)/.local/bin/gapcode-docker"
 	@echo "Removed: $(HOME)/.local/bin/gapcode-docker"
 
-info: ## Show image, volume, docker and gh status
+info: ## Show image, volume and docker status
 	@echo "image:      $(IMAGE)"
 	@echo "volume:     $(VOLUME)"
 	@echo "uid/gid:    $$(id -u)/$$(id -g)"
@@ -73,34 +69,6 @@ info: ## Show image, volume, docker and gh status
 		&& echo "image:      present" || echo "image:      missing (run: make build)"
 	@docker volume inspect "$(VOLUME)" >/dev/null 2>&1 \
 		&& echo "volume:     present" || echo "volume:     missing (created on first run)"
-
-commit: ## Stage and commit all changes (MSG="...")
-	@git rev-parse --is-inside-work-tree >/dev/null 2>&1 || git init -b main
-	git add -A
-	git commit -m "$(or $(MSG),Update)" || echo "Nothing to commit"
-
-publish: lint ## Create the GitHub repo (if needed) and push main
-	@command -v gh >/dev/null 2>&1 || { echo "error: gh not installed"; exit 1; }
-	@gh auth status >/dev/null 2>&1 || { echo "error: run 'gh auth login' first"; exit 1; }
-	@if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then \
-		echo "Initializing git repo on main"; \
-		git init -b main; \
-	fi
-	@if git rev-parse HEAD >/dev/null 2>&1 && [ -z "$$(git status --porcelain)" ]; then \
-		echo "Working tree clean; nothing to commit"; \
-	else \
-		git add -A; \
-		git commit -m "Initial commit: isolated GapCode Docker setup"; \
-	fi
-	@if gh repo view "$(GH_OWNER)/$(GH_REPO)" >/dev/null 2>&1; then \
-		echo "Repo $(GH_OWNER)/$(GH_REPO) exists; pushing main"; \
-		git remote get-url origin >/dev/null 2>&1 \
-			|| git remote add origin "git@github.com:$(GH_OWNER)/$(GH_REPO).git"; \
-		git push -u origin main; \
-	else \
-		echo "Creating $(GH_OWNER)/$(GH_REPO)"; \
-		gh repo create "$(GH_OWNER)/$(GH_REPO)" --$(VISIBILITY) --source=. --remote=origin --push; \
-	fi
 
 clean: ## Remove the image and isolated volume
 	-@docker rmi "$(IMAGE)" 2>/dev/null || true
