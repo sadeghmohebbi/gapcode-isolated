@@ -1,0 +1,95 @@
+# Isolated GapCode CLI image.
+#
+# The binary is installed fresh from the official GapGPT installer at build
+# time and lives in /opt/gapcode. At runtime GAPCODE_HOME points at a separate
+# directory (/home/gapcode/.gapcode) that is expected to be a Docker volume, so
+# auth tokens, OAuth sessions, config and history never touch the host's
+# ~/.gapcode.
+
+FROM debian:bookworm-slim
+
+ARG USERNAME=gapcode
+ARG USER_UID=1000
+ARG USER_GID=1000
+ARG GAPCODE_INSTALL_URL="https://gapgpt.ir/install.sh"
+ARG GAPCODE_LANDING_SESSION_ID=""
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        bash \
+        ca-certificates \
+        curl \
+        git \
+        gzip \
+        less \
+        openssh-client \
+        procps \
+        ripgrep \
+        tar \
+        tzdata \
+        unzip \
+        xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create a user whose UID/GID match the host so files written into mounted
+# repositories keep the right ownership.
+RUN if ! getent group "${USER_GID}" >/dev/null 2>&1; then \
+        groupadd --gid "${USER_GID}" "${USERNAME}"; \
+    fi \
+    && if ! getent passwd "${USER_UID}" >/dev/null 2>&1; then \
+        useradd --uid "${USER_UID}" --gid "${USER_GID}" -m -s /bin/bash "${USERNAME}"; \
+    fi \
+    && mkdir -p /opt/gapcode \
+    && chown "${USER_UID}:${USER_GID}" /opt/gapcode
+
+ENV HOME=/home/gapcode
+ENV GAPCODE_HOME=/opt/gapcode
+
+# Install GapCode as the unprivileged user using the official installer.
+# GAPCODE_NON_INTERACTIVE keeps it from prompting.
+USER ${USER_UID}:${USER_GID}
+RUN curl -fsSL "${GAPCODE_INSTALL_URL}" \
+        | GAPCODE_NON_INTERACTIVE=1 \
+          GAPCODE_LANDING_SESSION_ID="${GAPCODE_LANDING_SESSION_ID}" \
+          GAPCODE_HOME=/opt/gapcode \
+          bash
+
+USER root
+
+# If the installer ignored GAPCODE_HOME and used ~/.gapcode, relocate the tree
+# and repair the absolute symlinks it created (bin/gapcode, packages/*/current)
+# so nothing points back at the old home.
+RUN if [ ! -e /opt/gapcode/bin/gapcode ] && [ -e /home/gapcode/.gapcode/bin/gapcode ]; then \
+        mv /home/gapcode/.gapcode /opt/gapcode; \
+        find /opt/gapcode -type l | while IFS= read -r link; do \
+            target="$(readlink "$link")"; \
+            case "$target" in \
+                /home/gapcode/.gapcode/*) \
+                    ln -sfn "/opt/gapcode/${target#/home/gapcode/.gapcode/}" "$link" ;; \
+            esac; \
+        done; \
+    fi \
+    && test -e /opt/gapcode/bin/gapcode \
+    && ln -sfn /opt/gapcode/bin/gapcode /usr/local/bin/gapcode \
+    && mkdir -p /opt/gapcode-defaults \
+    && for f in config.toml gapgpt-hosts.json; do \
+        if [ -f "/opt/gapcode/$f" ]; then cp "/opt/gapcode/$f" "/opt/gapcode-defaults/$f"; fi; \
+    done
+
+# Runtime home (persisted via a Docker volume) and the entrypoint that seeds
+# installer defaults into it on first run.
+ENV GAPCODE_HOME=/home/gapcode/.gapcode
+RUN mkdir -p "${GAPCODE_HOME}" && chown -R "${USER_UID}:${USER_GID}" /home/gapcode /opt/gapcode
+
+COPY entrypoint.sh /usr/local/bin/gapcode-entrypoint
+RUN chmod 0755 /usr/local/bin/gapcode-entrypoint
+
+ENV PATH="/opt/gapcode/bin:/usr/local/bin:${PATH}"
+
+WORKDIR /workspace
+USER ${USER_UID}:${USER_GID}
+
+ENTRYPOINT ["/usr/local/bin/gapcode-entrypoint"]
+CMD ["gapcode"]

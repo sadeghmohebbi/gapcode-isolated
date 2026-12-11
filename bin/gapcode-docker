@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+#
+# gapcode-docker — run an isolated GapCode CLI in Docker.
+#
+# The container keeps its own GapCode home in a Docker volume, so its auth
+# tokens, OAuth sessions, config and history are completely separate from the
+# GapCode install on the host.
+
+set -euo pipefail
+
+IMAGE="${GAPCODE_DOCKER_IMAGE:-gapcode-isolated:latest}"
+VOLUME="${GAPCODE_DOCKER_VOLUME:-gapcode-isolated-home}"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+usage() {
+    cat <<'EOF'
+gapcode-docker — run an isolated GapCode CLI in Docker.
+
+Usage:
+  gapcode-docker [gapcode args...]   Run GapCode in the current repo (default)
+  gapcode-docker build               Build/refresh the image for your UID/GID
+  gapcode-docker rebuild             Rebuild from scratch (--no-cache)
+  gapcode-docker login [args...]     Log in to the isolated GapCode home
+  gapcode-docker logout [args...]    Remove isolated credentials
+  gapcode-docker exec [args...]      Run `gapcode exec` non-interactively
+  gapcode-docker shell               Open a bash shell inside the container
+  gapcode-docker doctor [args...]    Run `gapcode doctor`
+  gapcode-docker reset               Delete the isolated home volume (auth/history)
+  gapcode-docker help                Show this help
+
+Environment:
+  GAPCODE_DOCKER_IMAGE      Image tag (default: gapcode-isolated:latest)
+  GAPCODE_DOCKER_VOLUME     Isolated home volume (default: gapcode-isolated-home)
+  GAPCODE_API_KEY           If set, injected as OPENAI_API_KEY in the container
+  GAPCODE_LANDING_SESSION_ID  Optional installer/login landing session id
+  GAPCODE_DOCKER_GITCONFIG  Set to 1 to mount host ~/.gitconfig read-only
+  GAPCODE_DOCKER_SSH        Set to 1 to mount host ~/.ssh read-only
+  GAPCODE_DOCKER_BYPASS_SANDBOX  Set to 1 to add --dangerously-bypass-approvals-and-sandbox
+                                 (safe here: the container is the sandbox boundary)
+
+Notes:
+  - The current git repo root (or $PWD) is mounted at /workspace.
+  - Host ~/.gapcode and host env tokens are never mounted or forwarded.
+  - Run `gapcode-docker build` once (or let the first run build it) before use.
+EOF
+}
+
+is_true() {
+    case "${1:-}" in
+        1|true|TRUE|yes|YES) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+require_docker() {
+    command -v docker >/dev/null 2>&1 || {
+        echo "error: docker not found in PATH" >&2
+        exit 1
+    }
+}
+
+build_image() {
+    require_docker
+    local cache=()
+    if [ "${1:-}" = "--no-cache" ]; then
+        cache=(--no-cache)
+    fi
+    echo "Building ${IMAGE} (user=$(id -un) uid=$(id -u) gid=$(id -g))..." >&2
+    docker build "${cache[@]}" \
+        --build-arg USER_UID="$(id -u)" \
+        --build-arg USER_GID="$(id -g)" \
+        --build-arg USERNAME="$(id -un)" \
+        --build-arg GAPCODE_LANDING_SESSION_ID="${GAPCODE_LANDING_SESSION_ID:-}" \
+        -t "${IMAGE}" \
+        "${PROJECT_DIR}"
+}
+
+ensure_image() {
+    docker image inspect "${IMAGE}" >/dev/null 2>&1 || build_image
+}
+
+reset_volume() {
+    require_docker
+    if docker volume inspect "${VOLUME}" >/dev/null 2>&1; then
+        docker volume rm "${VOLUME}" >/dev/null
+        echo "Removed isolated home volume: ${VOLUME}" >&2
+    else
+        echo "No isolated home volume to remove: ${VOLUME}" >&2
+    fi
+}
+
+# _docker_run <gapcode|bash> [args...]
+_docker_run() {
+    require_docker
+    ensure_image
+
+    local mode="$1"
+    shift
+
+    local workdir
+    workdir="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+
+    local tty=()
+    if [ -t 0 ] && [ -t 1 ]; then
+        tty=(-it)
+    fi
+
+    local envs=()
+    if [ -n "${GAPCODE_API_KEY:-}" ]; then
+        envs+=(-e "OPENAI_API_KEY=${GAPCODE_API_KEY}")
+    fi
+    if [ -n "${GAPCODE_LANDING_SESSION_ID:-}" ]; then
+        envs+=(-e "GAPCODE_LANDING_SESSION_ID=${GAPCODE_LANDING_SESSION_ID}")
+    fi
+
+    local mounts=(
+        -v "${workdir}:/workspace"
+        -w /workspace
+        -v "${VOLUME}:/home/gapcode/.gapcode"
+    )
+    if is_true "${GAPCODE_DOCKER_GITCONFIG:-}" && [ -f "${HOME}/.gitconfig" ]; then
+        mounts+=(-v "${HOME}/.gitconfig:/home/gapcode/.gitconfig:ro")
+    fi
+    if is_true "${GAPCODE_DOCKER_SSH:-}" && [ -d "${HOME}/.ssh" ]; then
+        mounts+=(-v "${HOME}/.ssh:/home/gapcode/.ssh:ro")
+    fi
+
+    if [ "${mode}" = "bash" ]; then
+        docker run --rm --init "${tty[@]}" "${envs[@]}" "${mounts[@]}" \
+            --entrypoint bash "${IMAGE}" -l
+    else
+        if is_true "${GAPCODE_DOCKER_BYPASS_SANDBOX:-}"; then
+            set -- --dangerously-bypass-approvals-and-sandbox "$@"
+        fi
+        docker run --rm --init "${tty[@]}" "${envs[@]}" "${mounts[@]}" \
+            "${IMAGE}" gapcode "$@"
+    fi
+}
+
+cmd="${1:-}"
+case "${cmd}" in
+    "")
+        _docker_run gapcode
+        ;;
+    build)
+        build_image
+        ;;
+    rebuild)
+        build_image --no-cache
+        ;;
+    login)
+        shift
+        _docker_run gapcode login "$@"
+        ;;
+    logout)
+        shift
+        _docker_run gapcode logout "$@"
+        ;;
+    exec|e)
+        shift
+        _docker_run gapcode exec "$@"
+        ;;
+    shell)
+        _docker_run bash
+        ;;
+    doctor)
+        shift
+        _docker_run gapcode doctor "$@"
+        ;;
+    reset)
+        reset_volume
+        ;;
+    help|-h|--help)
+        usage
+        ;;
+    *)
+        _docker_run gapcode "$@"
+        ;;
+esac
