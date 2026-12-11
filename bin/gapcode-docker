@@ -10,6 +10,7 @@ set -euo pipefail
 
 IMAGE="${GAPCODE_DOCKER_IMAGE:-gapcode-isolated:latest}"
 VOLUME="${GAPCODE_DOCKER_VOLUME:-gapcode-isolated-home}"
+AUTH_PORT="${GAPCODE_DOCKER_AUTH_PORT:-1455}"
 
 SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 SCRIPT_DIR="$(cd "$(dirname "${SCRIPT_PATH}")" && pwd)"
@@ -41,9 +42,13 @@ Environment:
   GAPCODE_DOCKER_SSH        Set to 1 to mount host ~/.ssh read-only
   GAPCODE_DOCKER_BYPASS_SANDBOX  Set to 1 to add --dangerously-bypass-approvals-and-sandbox
                                  (safe here: the container is the sandbox boundary)
+  GAPCODE_DOCKER_AUTH_PORT  Host port for the OAuth login callback (default: 1455;
+                            set to 0 to skip publishing it)
 
 Notes:
   - The current git repo root (or $PWD) is mounted at /workspace.
+  - Port 1455 is published on 127.0.0.1 so `gapcode login` can receive the
+    OAuth callback from your host browser.
   - Host ~/.gapcode and host env tokens are never mounted or forwarded.
   - Run `gapcode-docker build` once (or let the first run build it) before use.
 EOF
@@ -139,6 +144,12 @@ _docker_run() {
         envs+=(-e "GAPCODE_LANDING_SESSION_ID=${GAPCODE_LANDING_SESSION_ID}")
     fi
 
+    local ports=()
+    if [ "${AUTH_PORT}" != "0" ]; then
+        ports+=(-p "127.0.0.1:${AUTH_PORT}:1455")
+        envs+=(-e "GAPCODE_AUTH_RELAY=1")
+    fi
+
     local mounts=(
         -v "${workdir}:/workspace"
         -w /workspace
@@ -152,13 +163,13 @@ _docker_run() {
     fi
 
     if [ "${mode}" = "bash" ]; then
-        docker run --rm --init "${tty[@]}" "${envs[@]}" "${mounts[@]}" \
+        docker run --rm --init "${tty[@]}" "${envs[@]}" "${ports[@]}" "${mounts[@]}" \
             --entrypoint bash "${IMAGE}" -l
     else
         if is_true "${GAPCODE_DOCKER_BYPASS_SANDBOX:-}"; then
             set -- --dangerously-bypass-approvals-and-sandbox "$@"
         fi
-        docker run --rm --init "${tty[@]}" "${envs[@]}" "${mounts[@]}" \
+        docker run --rm --init "${tty[@]}" "${envs[@]}" "${ports[@]}" "${mounts[@]}" \
             "${IMAGE}" gapcode "$@"
     fi
 }

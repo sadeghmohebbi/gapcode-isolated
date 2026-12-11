@@ -135,6 +135,20 @@ invocation.
 | `GAPCODE_DOCKER_GITCONFIG` | unset | `1` mounts host `~/.gitconfig` read-only |
 | `GAPCODE_DOCKER_SSH` | unset | `1` mounts host `~/.ssh` read-only |
 | `GAPCODE_DOCKER_BYPASS_SANDBOX` | unset | `1` disables GapCode's inner sandbox (container is the boundary) |
+| `GAPCODE_DOCKER_AUTH_PORT` | `1455` | Host port for the OAuth login callback; `0` disables publishing |
+
+## OAuth login callback port
+
+`gapcode login` starts a local OAuth server on `127.0.0.1:1455` inside the
+container. The helper publishes that port on the host loopback
+(`127.0.0.1:1455:1455`) and starts a small `socat` relay inside the container,
+because the login server only listens on loopback. This lets your host browser
+deliver the OAuth callback to the container. If the host port is already in
+use, pick another one:
+
+```bash
+GAPCODE_DOCKER_AUTH_PORT=1456 ./bin/gapcode-docker login
+```
 
 ## How isolation works
 

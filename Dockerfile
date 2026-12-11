@@ -29,6 +29,7 @@ RUN sed -i -E 's|https?://([a-z]{2}\.)?archive.ubuntu.com/ubuntu|http://mirror.a
         openssh-client \
         procps \
         ripgrep \
+        socat \
         tar \
         tzdata \
         unzip \
@@ -93,6 +94,9 @@ COPY entrypoint.sh /usr/local/bin/gapcode-entrypoint
 RUN chmod 0755 /usr/local/bin/gapcode-entrypoint
 
 ENV PATH="/opt/gapcode/bin:/usr/local/bin:${PATH}"
+
+# OAuth login callback port (published to the host by bin/gapcode-docker).
+EXPOSE 1455
 
 WORKDIR /workspace
 USER ${USER_UID}:${USER_GID}

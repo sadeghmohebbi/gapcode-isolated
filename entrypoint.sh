@@ -18,6 +18,18 @@ if [ -d /opt/gapcode-defaults ]; then
     done
 fi
 
+# The CLI's OAuth login server binds 127.0.0.1:1455 inside the container. When
+# the auth port is published, relay traffic arriving on the container's network
+# interface to that loopback listener so the host browser can deliver the
+# OAuth callback.
+if [ "${GAPCODE_AUTH_RELAY:-0}" = "1" ] && command -v socat >/dev/null 2>&1; then
+    relay_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+    if [ -n "${relay_ip}" ]; then
+        socat "TCP-LISTEN:1455,bind=${relay_ip},fork,reuseaddr" \
+            "TCP:127.0.0.1:1455" >/dev/null 2>&1 &
+    fi
+fi
+
 if [ "$#" -eq 0 ]; then
     set -- gapcode
 fi
