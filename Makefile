@@ -22,40 +22,38 @@ help: ## Show this help
 	@echo "Variables: IMAGE=$(IMAGE) VOLUME=$(VOLUME)"
 
 build: ## Build/refresh the image for your UID/GID
-	IMAGE="$(IMAGE)" $(HELPER) build
+	GAPCODE_DOCKER_IMAGE="$(IMAGE)" $(HELPER) build
 
 rebuild: ## Rebuild the image from scratch (--no-cache)
-	IMAGE="$(IMAGE)" $(HELPER) rebuild
+	GAPCODE_DOCKER_IMAGE="$(IMAGE)" $(HELPER) rebuild
 
 run: ## Run GapCode in the current repo (ARGS forwarded)
-	IMAGE="$(IMAGE)" VOLUME="$(VOLUME)" $(HELPER) $(ARGS)
+	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" $(HELPER) $(ARGS)
 
 login: ## Log in to the isolated GapCode home
-	IMAGE="$(IMAGE)" VOLUME="$(VOLUME)" $(HELPER) login $(ARGS)
+	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" $(HELPER) login $(ARGS)
 
 logout: ## Remove isolated credentials
-	IMAGE="$(IMAGE)" VOLUME="$(VOLUME)" $(HELPER) logout $(ARGS)
+	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" $(HELPER) logout $(ARGS)
 
 exec: ## Run `gapcode exec` with a prompt (ARGS="...")
 	@test -n "$(ARGS)" || { echo "usage: make exec ARGS='your prompt'"; exit 1; }
-	IMAGE="$(IMAGE)" VOLUME="$(VOLUME)" $(HELPER) exec "$(ARGS)"
+	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" $(HELPER) exec "$(ARGS)"
 
 shell: ## Open a bash shell inside the container
-	IMAGE="$(IMAGE)" VOLUME="$(VOLUME)" $(HELPER) shell
+	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" $(HELPER) shell
 
 doctor: ## Run `gapcode doctor` in the container
-	IMAGE="$(IMAGE)" VOLUME="$(VOLUME)" $(HELPER) doctor $(ARGS)
+	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" $(HELPER) doctor $(ARGS)
 
 reset: ## Delete the isolated home volume (wipes auth/history)
-	IMAGE="$(IMAGE)" VOLUME="$(VOLUME)" $(HELPER) reset
+	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" $(HELPER) reset
 
 lint: ## Syntax-check the shell scripts
 	@bash -n $(HELPER) && bash -n entrypoint.sh && echo "shell syntax OK"
 
-install: ## Symlink the helper into ~/.local/bin
-	@mkdir -p "$(HOME)/.local/bin"
-	ln -sf "$(CURDIR)/$(HELPER)" "$(HOME)/.local/bin/gapcode-docker"
-	@echo "Installed: $(HOME)/.local/bin/gapcode-docker"
+install: ## Build/verify image + volume, then symlink the helper into ~/.local/bin
+	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" $(HELPER) install
 
 uninstall: ## Remove the ~/.local/bin symlink
 	rm -f "$(HOME)/.local/bin/gapcode-docker"

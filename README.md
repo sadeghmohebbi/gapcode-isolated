@@ -57,6 +57,7 @@ repository with a GapCode version that can differ from the one on your host.
 | `gapcode-docker exec "..."` | Run `gapcode exec` non-interactively |
 | `gapcode-docker shell` | Open a bash shell in the container |
 | `gapcode-docker doctor` | Run `gapcode doctor` |
+| `gapcode-docker install` | Build/verify image + volume, then link the helper |
 | `gapcode-docker reset` | Delete the isolated home volume (wipes auth/history) |
 
 ## Make targets
@@ -73,7 +74,7 @@ make shell                 # bash inside the container
 make doctor
 make reset                 # wipe the isolated auth/history volume
 make lint                  # bash -n on the scripts
-make install               # symlink helper into ~/.local/bin
+make install               # build/verify image + volume, then symlink helper
 make info                  # image/volume/docker status
 make clean                 # remove image + volume
 ```

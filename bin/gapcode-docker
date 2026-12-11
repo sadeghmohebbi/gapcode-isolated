@@ -11,7 +11,8 @@ set -euo pipefail
 IMAGE="${GAPCODE_DOCKER_IMAGE:-gapcode-isolated:latest}"
 VOLUME="${GAPCODE_DOCKER_VOLUME:-gapcode-isolated-home}"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+SCRIPT_DIR="$(cd "$(dirname "${SCRIPT_PATH}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 usage() {
@@ -27,6 +28,7 @@ Usage:
   gapcode-docker exec [args...]      Run `gapcode exec` non-interactively
   gapcode-docker shell               Open a bash shell inside the container
   gapcode-docker doctor [args...]    Run `gapcode doctor`
+  gapcode-docker install             Build/verify image + volume, then link helper
   gapcode-docker reset               Delete the isolated home volume (auth/history)
   gapcode-docker help                Show this help
 
@@ -79,6 +81,28 @@ build_image() {
 
 ensure_image() {
     docker image inspect "${IMAGE}" >/dev/null 2>&1 || build_image
+}
+
+ensure_volume() {
+    docker volume inspect "${VOLUME}" >/dev/null 2>&1 \
+        || docker volume create "${VOLUME}" >/dev/null
+}
+
+# Build the image and volume if needed, prove the container can run gapcode,
+# then link this helper into ~/.local/bin.
+install_helper() {
+    require_docker
+    ensure_image
+    ensure_volume
+    if ! docker run --rm -v "${VOLUME}:/home/gapcode/.gapcode" "${IMAGE}" \
+        gapcode --version >/dev/null 2>&1; then
+        echo "error: ${IMAGE} cannot run gapcode; rebuild with: ${SCRIPT_PATH} rebuild" >&2
+        exit 1
+    fi
+    local bin_dir="${HOME}/.local/bin"
+    mkdir -p "${bin_dir}"
+    ln -sf "${SCRIPT_PATH}" "${bin_dir}/gapcode-docker"
+    echo "Installed: ${bin_dir}/gapcode-docker"
 }
 
 reset_volume() {
@@ -168,6 +192,9 @@ case "${cmd}" in
     doctor)
         shift
         _docker_run gapcode doctor "$@"
+        ;;
+    install)
+        install_helper
         ;;
     reset)
         reset_volume

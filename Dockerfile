@@ -6,7 +6,7 @@
 # auth tokens, OAuth sessions, config and history never touch the host's
 # ~/.gapcode.
 
-FROM debian:bookworm-slim
+FROM docker.arvancloud.ir/ubuntu:24.04
 
 ARG USERNAME=gapcode
 ARG USER_UID=1000
@@ -16,7 +16,9 @@ ARG GAPCODE_LANDING_SESSION_ID=""
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-RUN apt-get update \
+# Use ArvanCloud for both the Ubuntu archive and security pocket.
+RUN sed -i -E 's|https?://([a-z]{2}\.)?archive.ubuntu.com/ubuntu|http://mirror.arvancloud.ir/ubuntu|g; s|https?://security.ubuntu.com/ubuntu|http://mirror.arvancloud.ir/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources \
+    && apt-get update \
     && apt-get install -y --no-install-recommends \
         bash \
         ca-certificates \
@@ -34,26 +36,30 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # Create a user whose UID/GID match the host so files written into mounted
-# repositories keep the right ownership.
+# repositories keep the right ownership. Base images often already ship a
+# UID/GID 1000 account (ubuntu:24.04 has "ubuntu"), in which case useradd is
+# skipped, so the home directory is created explicitly either way.
 RUN if ! getent group "${USER_GID}" >/dev/null 2>&1; then \
         groupadd --gid "${USER_GID}" "${USERNAME}"; \
     fi \
     && if ! getent passwd "${USER_UID}" >/dev/null 2>&1; then \
         useradd --uid "${USER_UID}" --gid "${USER_GID}" -m -s /bin/bash "${USERNAME}"; \
     fi \
-    && mkdir -p /opt/gapcode \
-    && chown "${USER_UID}:${USER_GID}" /opt/gapcode
+    && mkdir -p /home/gapcode /opt/gapcode \
+    && chown "${USER_UID}:${USER_GID}" /home/gapcode /opt/gapcode
 
 ENV HOME=/home/gapcode
 ENV GAPCODE_HOME=/opt/gapcode
 
 # Install GapCode as the unprivileged user using the official installer.
+# The installer ignores GAPCODE_HOME; it installs into GAPCODE_INSTALL_DIR
+# (default: $HOME/.gapcode/bin), so point it at /opt/gapcode/bin directly.
 # GAPCODE_NON_INTERACTIVE keeps it from prompting.
 USER ${USER_UID}:${USER_GID}
 RUN curl -fsSL "${GAPCODE_INSTALL_URL}" \
         | GAPCODE_NON_INTERACTIVE=1 \
           GAPCODE_LANDING_SESSION_ID="${GAPCODE_LANDING_SESSION_ID}" \
-          GAPCODE_HOME=/opt/gapcode \
+          GAPCODE_INSTALL_DIR=/opt/gapcode/bin \
           bash
 
 USER root
