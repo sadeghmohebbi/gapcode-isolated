@@ -7,6 +7,9 @@ HELPER     := bin/gapcode-docker
 # Free-form args, e.g. `make run ARGS="--model deepseek-v4.1-flash"`.
 ARGS       ?=
 
+# Host directory to mount at /workspace (default: current git repo root or $PWD).
+DIR        ?=
+
 .DEFAULT_GOAL := help
 
 .PHONY: help build rebuild run login logout exec shell doctor reset \
@@ -19,7 +22,7 @@ help: ## Show this help
 		| sort \
 		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 	@echo
-	@echo "Variables: IMAGE=$(IMAGE) VOLUME=$(VOLUME)"
+	@echo "Variables: IMAGE=$(IMAGE) VOLUME=$(VOLUME) DIR=$(DIR)"
 
 build: ## Build/refresh the image for your UID/GID
 	GAPCODE_DOCKER_IMAGE="$(IMAGE)" $(HELPER) build
@@ -28,23 +31,29 @@ rebuild: ## Rebuild the image from scratch (--no-cache)
 	GAPCODE_DOCKER_IMAGE="$(IMAGE)" $(HELPER) rebuild
 
 run: ## Run GapCode in the current repo (ARGS forwarded)
-	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" $(HELPER) $(ARGS)
+	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" \
+		GAPCODE_DOCKER_WORKDIR="$(DIR)" $(HELPER) $(ARGS)
 
 login: ## Log in to the isolated GapCode home
-	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" $(HELPER) login $(ARGS)
+	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" \
+		GAPCODE_DOCKER_WORKDIR="$(DIR)" $(HELPER) login $(ARGS)
 
 logout: ## Remove isolated credentials
-	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" $(HELPER) logout $(ARGS)
+	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" \
+		GAPCODE_DOCKER_WORKDIR="$(DIR)" $(HELPER) logout $(ARGS)
 
 exec: ## Run `gapcode exec` with a prompt (ARGS="...")
 	@test -n "$(ARGS)" || { echo "usage: make exec ARGS='your prompt'"; exit 1; }
-	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" $(HELPER) exec "$(ARGS)"
+	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" \
+		GAPCODE_DOCKER_WORKDIR="$(DIR)" $(HELPER) exec "$(ARGS)"
 
 shell: ## Open a bash shell inside the container
-	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" $(HELPER) shell
+	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" \
+		GAPCODE_DOCKER_WORKDIR="$(DIR)" $(HELPER) shell
 
 doctor: ## Run `gapcode doctor` in the container
-	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" $(HELPER) doctor $(ARGS)
+	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" \
+		GAPCODE_DOCKER_WORKDIR="$(DIR)" $(HELPER) doctor $(ARGS)
 
 reset: ## Delete the isolated home volume (wipes auth/history)
 	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" $(HELPER) reset

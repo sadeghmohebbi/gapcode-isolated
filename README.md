@@ -29,6 +29,9 @@ without touching your host `~/.gapcode`.
 # Run GapCode in whatever repo you are in
 cd ~/Codes/some-repo
 /path/to/gapcode-isolated/bin/gapcode-docker
+
+# Or point it at a host directory without cd-ing first
+/path/to/gapcode-isolated/bin/gapcode-docker ~/Codes/some-repo
 ```
 
 Put `bin/` on your `PATH` (or symlink the script somewhere on `PATH`) to call
@@ -38,17 +41,26 @@ Put `bin/` on your `PATH` (or symlink the script somewhere on `PATH`) to call
 ln -sf "$PWD/bin/gapcode-docker" ~/.local/bin/gapcode-docker
 ```
 
-The helper takes no repository path: it mounts the git repo root you are
-standing in (or `$PWD` outside a repo) at `/workspace`, so `cd` into the
-repository you want and run `gapcode-docker`. Because the CLI runs from the
-image instead of your host install, the same command works against any local
-repository with a GapCode version that can differ from the one on your host.
+The helper mounts the git repo root you are standing in (or `$PWD` outside a
+repo) at `/workspace`. You can also pass a directory explicitly:
+
+```bash
+gapcode-docker ~/Codes/some-repo            # mount that repo at /workspace
+gapcode-docker --workdir ~/Codes/some-repo  # same, explicit flag
+GAPCODE_DOCKER_WORKDIR=~/Codes/some-repo gapcode-docker
+```
+
+The bind mount means every edit GapCode makes is written straight to your host
+checkout — there is no copy step. Because the CLI runs from the image instead
+of your host install, the same command works against any local repository with
+a GapCode version that can differ from the one on your host.
 
 ## Commands
 
 | Command | Description |
 | --- | --- |
 | `gapcode-docker` | Run GapCode interactively in the current repo |
+| `gapcode-docker <dir>` | Run GapCode with `<dir>` mounted at `/workspace` |
 | `gapcode-docker <args>` | Forward args to `gapcode` (e.g. `--model ...`) |
 | `gapcode-docker build` | Build/refresh the image for your UID/GID |
 | `gapcode-docker rebuild` | Rebuild from scratch (`--no-cache`) |
@@ -109,20 +121,40 @@ GAPCODE_DOCKER_GITCONFIG=1 ./bin/gapcode-docker
 GAPCODE_DOCKER_SSH=1 ./bin/gapcode-docker
 ```
 
-## Sandboxing inside the container
+## Permissions and sandboxing inside the container
 
-GapCode normally sandboxes the commands it runs. Inside this container the
-container itself is the isolation boundary, and GapCode's inner sandbox may be
-blocked by Docker's seccomp profile. If commands fail to run, opt into
-GapCode's own bypass — it is safe here because the container is already
-isolated:
+GapCode normally sandboxes the commands it runs with bundled `bubblewrap`.
+Inside Docker that fails with:
+
+```text
+bwrap: No permissions to create a new namespace ...
+```
+
+or:
+
+```text
+bwrap: Failed to make / slave: Permission denied
+```
+
+To avoid those permission errors the helper runs the container with
+`--privileged` by default, which lets `bubblewrap` create the namespaces and
+mounts it needs. The container is still the isolation boundary. Disable it if
+your Docker setup forbids privileged containers:
+
+```bash
+GAPCODE_DOCKER_PRIVILEGED=0 ./bin/gapcode-docker
+```
+
+If you prefer to keep the container unprivileged, you can instead disable
+GapCode's inner sandbox entirely:
 
 ```bash
 GAPCODE_DOCKER_BYPASS_SANDBOX=1 ./bin/gapcode-docker
 ```
 
 This adds `--dangerously-bypass-approvals-and-sandbox` to the `gapcode`
-invocation.
+invocation, so no namespaces or task isolation are created inside the
+container.
 
 ## Environment variables
 
@@ -130,6 +162,8 @@ invocation.
 | --- | --- | --- |
 | `GAPCODE_DOCKER_IMAGE` | `gapcode-isolated:latest` | Image tag |
 | `GAPCODE_DOCKER_VOLUME` | `gapcode-isolated-home` | Isolated home volume |
+| `GAPCODE_DOCKER_WORKDIR` | unset | Host directory to mount at `/workspace` |
+| `GAPCODE_DOCKER_PRIVILEGED` | `1` | Run container with `--privileged` so bwrap works |
 | `GAPCODE_API_KEY` | unset | API key injected as `OPENAI_API_KEY` |
 | `GAPCODE_LANDING_SESSION_ID` | unset | Optional installer/login session id |
 | `GAPCODE_DOCKER_GITCONFIG` | unset | `1` mounts host `~/.gitconfig` read-only |

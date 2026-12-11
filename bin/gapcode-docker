@@ -11,6 +11,7 @@ set -euo pipefail
 IMAGE="${GAPCODE_DOCKER_IMAGE:-gapcode-isolated:latest}"
 VOLUME="${GAPCODE_DOCKER_VOLUME:-gapcode-isolated-home}"
 AUTH_PORT="${GAPCODE_DOCKER_AUTH_PORT:-1455}"
+GAPCODE_DOCKER_WORKDIR="${GAPCODE_DOCKER_WORKDIR:-}"
 
 SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 SCRIPT_DIR="$(cd "$(dirname "${SCRIPT_PATH}")" && pwd)"
@@ -21,7 +22,8 @@ usage() {
 gapcode-docker — run an isolated GapCode CLI in Docker.
 
 Usage:
-  gapcode-docker [gapcode args...]   Run GapCode in the current repo (default)
+  gapcode-docker [dir] [gapcode args...]
+                                     Run GapCode in the current repo or `dir`
   gapcode-docker build               Build/refresh the image for your UID/GID
   gapcode-docker rebuild             Rebuild from scratch (--no-cache)
   gapcode-docker login [args...]     Log in to the isolated GapCode home
@@ -36,6 +38,9 @@ Usage:
 Environment:
   GAPCODE_DOCKER_IMAGE      Image tag (default: gapcode-isolated:latest)
   GAPCODE_DOCKER_VOLUME     Isolated home volume (default: gapcode-isolated-home)
+  GAPCODE_DOCKER_WORKDIR    Host directory to mount at /workspace
+                            (default: current git repo root or $PWD)
+  GAPCODE_DOCKER_PRIVILEGED Set to 0 to run without --privileged (default: 1)
   GAPCODE_API_KEY           If set, injected as OPENAI_API_KEY in the container
   GAPCODE_LANDING_SESSION_ID  Optional installer/login landing session id
   GAPCODE_DOCKER_GITCONFIG  Set to 1 to mount host ~/.gitconfig read-only
@@ -46,7 +51,12 @@ Environment:
                             set to 0 to skip publishing it)
 
 Notes:
-  - The current git repo root (or $PWD) is mounted at /workspace.
+  - The selected directory (or its git repo root) is mounted at /workspace, so
+    edits are written directly to your host checkout.
+  - The container runs with --privileged by default so GapCode's bundled
+    bubblewrap sandbox can create namespaces inside Docker. Set
+    GAPCODE_DOCKER_PRIVILEGED=0 to disable that (the inner sandbox may then
+    fail with "No permissions to create a new namespace").
   - Port 1455 is published on 127.0.0.1 so `gapcode login` can receive the
     OAuth callback from your host browser.
   - Host ~/.gapcode and host env tokens are never mounted or forwarded.
@@ -120,6 +130,21 @@ reset_volume() {
     fi
 }
 
+# Resolve the host directory to mount. An explicit directory (positional arg or
+# GAPCODE_DOCKER_WORKDIR) wins; otherwise use the current git repo root or $PWD.
+resolve_workdir() {
+    local dir="${GAPCODE_DOCKER_WORKDIR:-}"
+    if [ -z "${dir}" ]; then
+        dir="$(pwd)"
+    fi
+    if [ ! -d "${dir}" ]; then
+        echo "error: workdir is not a directory: ${dir}" >&2
+        exit 1
+    fi
+    dir="$(cd "${dir}" && pwd)"
+    git -C "${dir}" rev-parse --show-toplevel 2>/dev/null || printf '%s\n' "${dir}"
+}
+
 # _docker_run <gapcode|bash> [args...]
 _docker_run() {
     require_docker
@@ -129,7 +154,12 @@ _docker_run() {
     shift
 
     local workdir
-    workdir="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+    workdir="$(resolve_workdir)"
+
+    local security=()
+    if is_true "${GAPCODE_DOCKER_PRIVILEGED:-1}"; then
+        security+=(--privileged)
+    fi
 
     local tty=()
     if [ -t 0 ] && [ -t 1 ]; then
@@ -163,16 +193,39 @@ _docker_run() {
     fi
 
     if [ "${mode}" = "bash" ]; then
-        docker run --rm --init "${tty[@]}" "${envs[@]}" "${ports[@]}" "${mounts[@]}" \
+        docker run --rm --init "${security[@]}" "${tty[@]}" "${envs[@]}" \
+            "${ports[@]}" "${mounts[@]}" \
             --entrypoint bash "${IMAGE}" -l
     else
         if is_true "${GAPCODE_DOCKER_BYPASS_SANDBOX:-}"; then
             set -- --dangerously-bypass-approvals-and-sandbox "$@"
         fi
-        docker run --rm --init "${tty[@]}" "${envs[@]}" "${ports[@]}" "${mounts[@]}" \
+        docker run --rm --init "${security[@]}" "${tty[@]}" "${envs[@]}" \
+            "${ports[@]}" "${mounts[@]}" \
             "${IMAGE}" gapcode "$@"
     fi
 }
+
+# Consume helper-level options before dispatching to a subcommand.
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -w|--workdir|--dir)
+            if [ "$#" -lt 2 ]; then
+                echo "error: $1 requires a directory" >&2
+                exit 1
+            fi
+            GAPCODE_DOCKER_WORKDIR="$2"
+            shift 2
+            ;;
+        --workdir=*|--dir=*)
+            GAPCODE_DOCKER_WORKDIR="${1#*=}"
+            shift
+            ;;
+        *)
+            break
+            ;;
+    esac
+done
 
 cmd="${1:-}"
 case "${cmd}" in
@@ -214,6 +267,12 @@ case "${cmd}" in
         usage
         ;;
     *)
-        _docker_run gapcode "$@"
+        if [ -d "${cmd}" ]; then
+            GAPCODE_DOCKER_WORKDIR="${cmd}"
+            shift
+            _docker_run gapcode "$@"
+        else
+            _docker_run gapcode "$@"
+        fi
         ;;
 esac
