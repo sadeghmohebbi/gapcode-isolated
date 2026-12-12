@@ -16,14 +16,17 @@ ARG GAPCODE_LANDING_SESSION_ID=""
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Use ArvanCloud for both the Ubuntu archive and security pocket.
-RUN sed -i -E 's|https?://([a-z]{2}\.)?archive.ubuntu.com/ubuntu|http://mirror.arvancloud.ir/ubuntu|g; s|https?://security.ubuntu.com/ubuntu|http://mirror.arvancloud.ir/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources \
-    && apt-get update \
+# Use ArvanCloud for both the Ubuntu archive and security pocket, falling back
+# to the official mirrors if ArvanCloud is mid-sync (apt fails on stale indexes).
+RUN cp /etc/apt/sources.list.d/ubuntu.sources /tmp/ubuntu.sources.orig \
+    && sed -i -E 's|https?://([a-z]{2}\.)?archive.ubuntu.com/ubuntu|http://mirror.arvancloud.ir/ubuntu|g; s|https?://security.ubuntu.com/ubuntu|http://mirror.arvancloud.ir/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources \
+    && { apt-get update || { cp /tmp/ubuntu.sources.orig /etc/apt/sources.list.d/ubuntu.sources && apt-get update; }; } \
     && apt-get install -y --no-install-recommends \
         bash \
         ca-certificates \
         curl \
         git \
+        gnupg \
         gzip \
         less \
         openssh-client \
@@ -34,6 +37,11 @@ RUN sed -i -E 's|https?://([a-z]{2}\.)?archive.ubuntu.com/ubuntu|http://mirror.a
         tzdata \
         unzip \
         xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+
+# Node.js 24 LTS (NodeSource) for projects that expect a JS runtime / npm.
+RUN curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 
 # Create a user whose UID/GID match the host so files written into mounted
