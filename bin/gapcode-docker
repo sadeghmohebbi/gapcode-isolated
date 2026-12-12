@@ -12,6 +12,9 @@ IMAGE="${GAPCODE_DOCKER_IMAGE:-gapcode-isolated:latest}"
 VOLUME="${GAPCODE_DOCKER_VOLUME:-gapcode-isolated-home}"
 AUTH_PORT="${GAPCODE_DOCKER_AUTH_PORT:-1455}"
 GAPCODE_DOCKER_WORKDIR="${GAPCODE_DOCKER_WORKDIR:-}"
+# DNS name that resolves to the Docker host (the daemon host) from inside the
+# container, so `ssh host.remote.internal` reaches the machine running Docker.
+HOST_ALIAS="${GAPCODE_DOCKER_HOST_ALIAS-host.remote.internal}"
 
 SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 SCRIPT_DIR="$(cd "$(dirname "${SCRIPT_PATH}")" && pwd)"
@@ -49,6 +52,8 @@ Environment:
                                  (safe here: the container is the sandbox boundary)
   GAPCODE_DOCKER_AUTH_PORT  Host port for the OAuth login callback (default: 1455;
                             set to 0 to skip publishing it)
+  GAPCODE_DOCKER_HOST_ALIAS DNS name for the Docker host inside the container
+                            (default: host.remote.internal; empty disables it)
 
 Notes:
   - The selected directory (or its git repo root) is mounted at /workspace, so
@@ -61,6 +66,9 @@ Notes:
     fail with "No permissions to create a new namespace").
   - Port 1455 is published on 127.0.0.1 so `gapcode login` can receive the
     OAuth callback from your host browser.
+  - The Docker host is reachable from inside the container as
+    `host.remote.internal` (override with GAPCODE_DOCKER_HOST_ALIAS). Combine
+    with GAPCODE_DOCKER_SSH=1 to mount host keys for `ssh host.remote.internal`.
   - Host ~/.gapcode and host env tokens are never mounted or forwarded.
   - Run `gapcode-docker build` once (or let the first run build it) before use.
 EOF
@@ -197,6 +205,13 @@ _docker_run() {
         envs+=(-e "GAPCODE_AUTH_RELAY=1")
     fi
 
+    # Map the Docker host to a stable DNS name via the bridge gateway, so the
+    # container can reach the daemon host (e.g. over SSH) without knowing its IP.
+    local hosts=()
+    if [ -n "${HOST_ALIAS}" ]; then
+        hosts+=(--add-host "${HOST_ALIAS}:host-gateway")
+    fi
+
     local mounts=(
         -v "${workdir}:/workspace"
         -w /workspace
@@ -211,14 +226,14 @@ _docker_run() {
 
     if [ "${mode}" = "bash" ]; then
         run_container --rm --init "${security[@]}" "${tty[@]}" "${envs[@]}" \
-            "${ports[@]}" "${mounts[@]}" \
+            "${ports[@]}" "${hosts[@]}" "${mounts[@]}" \
             --entrypoint bash "${IMAGE}" -l
     else
         if is_true "${GAPCODE_DOCKER_BYPASS_SANDBOX:-}"; then
             set -- --dangerously-bypass-approvals-and-sandbox "$@"
         fi
         run_container --rm --init "${security[@]}" "${tty[@]}" "${envs[@]}" \
-            "${ports[@]}" "${mounts[@]}" \
+            "${ports[@]}" "${hosts[@]}" "${mounts[@]}" \
             "${IMAGE}" gapcode "$@"
     fi
 }

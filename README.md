@@ -198,6 +198,28 @@ The warning about system Bubblewrap is separate: GapCode uses its bundled copy.
 | `GAPCODE_DOCKER_SSH` | unset | `1` mounts host `~/.ssh` read-only |
 | `GAPCODE_DOCKER_BYPASS_SANDBOX` | unset | `1` disables GapCode's inner sandbox (container is the boundary) |
 | `GAPCODE_DOCKER_AUTH_PORT` | `1455` | Host port for the OAuth login callback; `0` disables publishing |
+| `GAPCODE_DOCKER_HOST_ALIAS` | `host.remote.internal` | DNS name for the Docker host inside the container; empty disables it |
+
+## Reaching the Docker host from inside the container
+
+The container is started with `--add-host host.remote.internal:host-gateway`,
+so the machine running the Docker daemon resolves as `host.remote.internal`
+from inside the container. This makes it reachable over SSH (and any other
+protocol) without hardcoding the bridge IP:
+
+```bash
+# Mount your host keys (read-only) so the container can authenticate
+GAPCODE_DOCKER_SSH=1 ./bin/gapcode-docker shell
+# inside the container:
+ssh host.remote.internal
+```
+
+The container username matches your host username, so `ssh` logs in as the same
+account. The host must be running an SSH server that listens on an address
+reachable from the Docker bridge (usually the default `0.0.0.0:22`), and the
+mounted key must be in that account's `authorized_keys`. Override the DNS name
+with `GAPCODE_DOCKER_HOST_ALIAS=my.host.name`, or set it to an empty value to
+skip adding the host entry.
 
 ## OAuth login callback port
 
