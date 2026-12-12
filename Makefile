@@ -4,6 +4,7 @@ IMAGE      ?= gapcode-isolated:latest
 VOLUME     ?= gapcode-isolated-home
 HELPER     := bin/gapcode-docker
 WORKSPACE_TEST := tests/workspace-bind-mount.sh
+APP_SERVER_TEST := tests/app-server.sh
 
 # Free-form args, e.g. `make run ARGS="--model deepseek-v4.1-flash"`.
 ARGS       ?=
@@ -60,10 +61,12 @@ reset: ## Delete the isolated home volume (wipes auth/history)
 	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" $(HELPER) reset
 
 lint: ## Syntax-check the shell scripts
-	@bash -n $(HELPER) && bash -n entrypoint.sh && bash -n $(WORKSPACE_TEST) && echo "shell syntax OK"
+	@bash -n $(HELPER) && bash -n entrypoint.sh && bash -n $(WORKSPACE_TEST) \
+		&& bash -n $(APP_SERVER_TEST) && echo "shell syntax OK"
 
-test: ## Test workspace writes against an already-built Docker image
+test: ## Test workspace writes and app-server startup against a built image
 	GAPCODE_DOCKER_IMAGE="$(IMAGE)" bash $(WORKSPACE_TEST)
+	GAPCODE_DOCKER_IMAGE="$(IMAGE)" bash $(APP_SERVER_TEST)
 
 install: ## Build/verify image + volume, then symlink the helper into ~/.local/bin
 	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" $(HELPER) install

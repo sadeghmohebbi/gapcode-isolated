@@ -53,6 +53,8 @@ Environment:
 Notes:
   - The selected directory (or its git repo root) is mounted at /workspace, so
     edits are written directly to your host checkout.
+  - Rootless support is automatic when the selected Docker daemon is rootless.
+    Regular Docker keeps the image's configured user and launch defaults.
   - The container runs with --privileged by default so GapCode's bundled
     bubblewrap sandbox can create namespaces inside Docker. Set
     GAPCODE_DOCKER_PRIVILEGED=0 to disable that (the inner sandbox may then
@@ -111,7 +113,7 @@ run_container() {
     # daemon. The image's numeric user instead maps to a subordinate ID.
     local user=()
     if grep -qx 'name=rootless' <<< "${security_options}"; then
-        user=(--user 0:0)
+        user=(--user 0:0 -e GAPCODE_ROOTLESS_DOCKER=1)
     fi
     docker run "${user[@]}" "$@"
 }

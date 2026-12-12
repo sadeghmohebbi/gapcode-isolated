@@ -6,6 +6,27 @@ export GAPCODE_HOME
 
 mkdir -p "${GAPCODE_HOME}"
 
+# Repair only the launcher-managed volume on a rootless Docker daemon.
+if [[ "${GAPCODE_ROOTLESS_DOCKER:-}" == 1 && "${EUID}" == 0 &&
+      "${GAPCODE_HOME}" == /home/gapcode/.gapcode && ! -L "${GAPCODE_HOME}" ]]; then
+    # Older rootless runs used the image's UID. Migrate without following
+    # symlinks or widening access. Change the root last so failures can retry.
+    if [[ "$(stat -c '%u:%g' -- "${GAPCODE_HOME}")" != 0:0 ]]; then
+        find "${GAPCODE_HOME}" -xdev -mindepth 1 \( ! -uid 0 -o ! -gid 0 \) \
+            -exec chown -h 0:0 -- {} +
+        chown -h 0:0 -- "${GAPCODE_HOME}"
+    fi
+
+    # Old socket targets in /tmp disappear when their container exits.
+    for socket in "${GAPCODE_HOME}/app-server-control/app-server-control.sock" \
+                  "${GAPCODE_HOME}/app-server-daemon/daemon-updater.sock"; do
+        if [[ ! -L "${socket%/*}" && -L "${socket}" && ! -e "${socket}" &&
+              "$(readlink -- "${socket}")" == /tmp/codex-daemon-*/* ]]; then
+            rm -f -- "${socket}"
+        fi
+    done
+fi
+
 # Seed installer-provided defaults (provider config / endpoint hosts) into the
 # isolated home the first time the volume is used. Never touches auth.
 if [ -d /opt/gapcode-defaults ]; then

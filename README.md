@@ -57,8 +57,15 @@ persist after the container exits. Changes outside `/workspace` are not written
 to the checkout. The CLI itself runs from the image, so its version can differ
 from the one installed on your host.
 
-If you already have an image from before the rootless Docker fix, run
-`make build` to update it before using the launcher with rootless Docker.
+The helper uses your selected Docker daemon. Regular Docker runs as the image's
+configured UID/GID, with no change to the launch defaults. Rootless support is
+automatic when the daemon reports rootless mode. For example, if you have a
+Docker context named `rootless`:
+
+```bash
+DOCKER_CONTEXT=rootless make build
+DOCKER_CONTEXT=rootless make run
+```
 
 ## Commands
 
@@ -91,16 +98,16 @@ make shell                 # bash inside the container
 make doctor
 make reset                 # wipe the isolated auth/history volume
 make lint                  # bash -n on the scripts
-make test                  # verify workspace writes using an already-built image
+make test                  # verify workspace writes and Docker startup behavior
 make install               # build/verify image + volume, then symlink helper
 make info                  # image/volume/docker status
 make clean                 # remove image + volume
 ```
 
-Run `make build` before `make test`. The test uses a temporary repository and
-Docker volume to verify edits, new files, deletions, and a write from GapCode's
-workspace-write sandbox. The sandbox check uses the default privileged Docker
-mode. No GapCode credentials are needed.
+Run `make build` before `make test`. The tests use disposable volumes to check
+workspace writes (including from the GapCode sandbox), unchanged startup as
+the image user, and managed app-server recovery on rootless Docker. The sandbox
+check uses the default privileged Docker mode. No GapCode credentials are needed.
 
 ## Using a different token / OAuth identity
 
@@ -166,6 +173,16 @@ GAPCODE_DOCKER_BYPASS_SANDBOX=1 ./bin/gapcode-docker
 This adds `--dangerously-bypass-approvals-and-sandbox` to the `gapcode`
 invocation, so no namespaces or task isolation are created inside the
 container.
+
+### Rootless Docker: app server does not become ready after upgrading
+
+If the error mentions the owner of `app-server-control.sock`'s parent, run
+`make build` in the same Docker context, then rerun the same GapCode command.
+Rootless startup updates ownership in older isolated volumes and removes
+dangling app-server links to container-local sockets. This preserves login,
+configuration, and history; do not run `make reset` to fix it. Use a separate
+`GAPCODE_DOCKER_VOLUME` for simultaneous containers running managed app servers.
+The warning about system Bubblewrap is separate: GapCode uses its bundled copy.
 
 ## Environment variables
 
