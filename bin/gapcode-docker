@@ -103,13 +103,26 @@ ensure_volume() {
         || docker volume create "${VOLUME}" >/dev/null
 }
 
+run_container() {
+    local security_options
+    security_options="$(docker info --format '{{range .SecurityOptions}}{{println .}}{{end}}')" || return
+
+    # Rootless Docker maps container UID/GID 0 to the host user running its
+    # daemon. The image's numeric user instead maps to a subordinate ID.
+    local user=()
+    if grep -qx 'name=rootless' <<< "${security_options}"; then
+        user=(--user 0:0)
+    fi
+    docker run "${user[@]}" "$@"
+}
+
 # Build the image and volume if needed, prove the container can run gapcode,
 # then link this helper into ~/.local/bin.
 install_helper() {
     require_docker
     ensure_image
     ensure_volume
-    if ! docker run --rm -v "${VOLUME}:/home/gapcode/.gapcode" "${IMAGE}" \
+    if ! run_container --rm -v "${VOLUME}:/home/gapcode/.gapcode" "${IMAGE}" \
         gapcode --version >/dev/null 2>&1; then
         echo "error: ${IMAGE} cannot run gapcode; rebuild with: ${SCRIPT_PATH} rebuild" >&2
         exit 1
@@ -164,6 +177,8 @@ _docker_run() {
     local tty=()
     if [ -t 0 ] && [ -t 1 ]; then
         tty=(-it)
+    elif [ "${mode}" = "bash" ]; then
+        tty=(-i)
     fi
 
     local envs=()
@@ -193,14 +208,14 @@ _docker_run() {
     fi
 
     if [ "${mode}" = "bash" ]; then
-        docker run --rm --init "${security[@]}" "${tty[@]}" "${envs[@]}" \
+        run_container --rm --init "${security[@]}" "${tty[@]}" "${envs[@]}" \
             "${ports[@]}" "${mounts[@]}" \
             --entrypoint bash "${IMAGE}" -l
     else
         if is_true "${GAPCODE_DOCKER_BYPASS_SANDBOX:-}"; then
             set -- --dangerously-bypass-approvals-and-sandbox "$@"
         fi
-        docker run --rm --init "${security[@]}" "${tty[@]}" "${envs[@]}" \
+        run_container --rm --init "${security[@]}" "${tty[@]}" "${envs[@]}" \
             "${ports[@]}" "${mounts[@]}" \
             "${IMAGE}" gapcode "$@"
     fi

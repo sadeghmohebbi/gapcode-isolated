@@ -12,8 +12,9 @@ without touching your host `~/.gapcode`.
 - An isolated `GAPCODE_HOME` kept in the Docker volume `gapcode-isolated-home`.
   Host `~/.gapcode`, host `OPENAI_API_KEY`/OAuth tokens are never mounted or
   forwarded.
-- A container user whose UID/GID match yours, so files written into mounted
-  repos keep correct ownership.
+- A container user mapped to your host user, so files written into mounted
+  repos keep correct ownership. With rootless Docker, this is UID/GID `0` inside
+  the container, mapped to the unprivileged host account running Docker.
 - A helper script, `bin/gapcode-docker`, that mounts the current git repo root
   (or `$PWD`) at `/workspace` and runs GapCode there.
 
@@ -50,10 +51,14 @@ gapcode-docker --workdir ~/Codes/some-repo  # same, explicit flag
 GAPCODE_DOCKER_WORKDIR=~/Codes/some-repo gapcode-docker
 ```
 
-The bind mount means every edit GapCode makes is written straight to your host
-checkout — there is no copy step. Because the CLI runs from the image instead
-of your host install, the same command works against any local repository with
-a GapCode version that can differ from the one on your host.
+`/workspace` is a read-write bind mount, not a copy. Edits, new files, and
+deletions under `/workspace` are immediately visible in your host checkout and
+persist after the container exits. Changes outside `/workspace` are not written
+to the checkout. The CLI itself runs from the image, so its version can differ
+from the one installed on your host.
+
+If you already have an image from before the rootless Docker fix, run
+`make build` to update it before using the launcher with rootless Docker.
 
 ## Commands
 
@@ -86,10 +91,16 @@ make shell                 # bash inside the container
 make doctor
 make reset                 # wipe the isolated auth/history volume
 make lint                  # bash -n on the scripts
+make test                  # verify workspace writes using an already-built image
 make install               # build/verify image + volume, then symlink helper
 make info                  # image/volume/docker status
 make clean                 # remove image + volume
 ```
+
+Run `make build` before `make test`. The test uses a temporary repository and
+Docker volume to verify edits, new files, deletions, and a write from GapCode's
+workspace-write sandbox. The sandbox check uses the default privileged Docker
+mode. No GapCode credentials are needed.
 
 ## Using a different token / OAuth identity
 

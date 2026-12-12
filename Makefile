@@ -3,6 +3,7 @@ SHELL := /bin/bash
 IMAGE      ?= gapcode-isolated:latest
 VOLUME     ?= gapcode-isolated-home
 HELPER     := bin/gapcode-docker
+WORKSPACE_TEST := tests/workspace-bind-mount.sh
 
 # Free-form args, e.g. `make run ARGS="--model deepseek-v4.1-flash"`.
 ARGS       ?=
@@ -13,7 +14,7 @@ DIR        ?=
 .DEFAULT_GOAL := help
 
 .PHONY: help build rebuild run login logout exec shell doctor reset \
-        lint install uninstall info clean
+        lint test install uninstall info clean
 
 help: ## Show this help
 	@echo "GapCode isolated Docker"
@@ -59,7 +60,10 @@ reset: ## Delete the isolated home volume (wipes auth/history)
 	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" $(HELPER) reset
 
 lint: ## Syntax-check the shell scripts
-	@bash -n $(HELPER) && bash -n entrypoint.sh && echo "shell syntax OK"
+	@bash -n $(HELPER) && bash -n entrypoint.sh && bash -n $(WORKSPACE_TEST) && echo "shell syntax OK"
+
+test: ## Test workspace writes against an already-built Docker image
+	GAPCODE_DOCKER_IMAGE="$(IMAGE)" bash $(WORKSPACE_TEST)
 
 install: ## Build/verify image + volume, then symlink the helper into ~/.local/bin
 	GAPCODE_DOCKER_IMAGE="$(IMAGE)" GAPCODE_DOCKER_VOLUME="$(VOLUME)" $(HELPER) install

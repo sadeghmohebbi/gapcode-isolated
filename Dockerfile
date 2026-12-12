@@ -76,6 +76,8 @@ USER root
 # If the installer ignored GAPCODE_HOME and used ~/.gapcode, relocate the tree
 # and repair the absolute symlinks it created (bin/gapcode, packages/*/current)
 # so nothing points back at the old home.
+# Make the installed program readable/traversable when the rootless Docker
+# runtime user enters GapCode's sandbox and drops its container capabilities.
 RUN if [ ! -e /opt/gapcode/bin/gapcode ] && [ -e /home/gapcode/.gapcode/bin/gapcode ]; then \
         mv /home/gapcode/.gapcode /opt/gapcode; \
         find /opt/gapcode -type l | while IFS= read -r link; do \
@@ -87,6 +89,7 @@ RUN if [ ! -e /opt/gapcode/bin/gapcode ] && [ -e /home/gapcode/.gapcode/bin/gapc
         done; \
     fi \
     && test -e /opt/gapcode/bin/gapcode \
+    && chmod -R a+rX /opt/gapcode \
     && ln -sfn /opt/gapcode/bin/gapcode /usr/local/bin/gapcode \
     && mkdir -p /opt/gapcode-defaults \
     && for f in config.toml gapgpt-hosts.json; do \
